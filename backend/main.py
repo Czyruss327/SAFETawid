@@ -1,5 +1,6 @@
 """FastAPI service for browser frame inference, alert state, persistence, and data exports."""
 
+import asyncio
 import io
 import json
 import logging
@@ -62,27 +63,61 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app):
-    """Advertise the LAN API so ESP32 devices can find it without a typed IP address."""
+    """Advertise the LAN API and refresh mDNS when the computer changes networks."""
     zeroconf = None
     service_info = None
+    service_address = None
+    discovery_task = None
     if read_bool("ESP32_DISCOVERY_ENABLED"):
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-                probe.connect(("192.0.2.1", 9))
-                address = socket.inet_aton(probe.getsockname()[0])
             port = read_int("ESP32_DISCOVERY_PORT", 8000, minimum=1, maximum=65535)
-            service_info = ServiceInfo(
-                "_safetawid._tcp.local.",
-                "SAFETawid API._safetawid._tcp.local.",
-                addresses=[address],
-                port=port,
-                properties={"path": "/api/hardware-alert", "version": "1"},
-                server="safetawid-api.local.",
-            )
             zeroconf = AsyncZeroconf(ip_version=IPVersion.V4Only)
-            registration = await zeroconf.async_register_service(service_info)
-            await registration
-            logger.info("Advertised SAFETawid API on %s:%d via mDNS", socket.inet_ntoa(address), port)
+
+            def current_lan_address():
+                try:
+                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                        probe.connect(("192.0.2.1", 9))
+                        return socket.inet_aton(probe.getsockname()[0])
+                except OSError:
+                    return None
+
+            async def refresh_advertisement():
+                nonlocal service_info, service_address
+                address = current_lan_address()
+                if address == service_address:
+                    return
+                if service_info:
+                    unregistration = await zeroconf.async_unregister_service(service_info)
+                    await unregistration
+                    service_info = None
+                    service_address = None
+                if address is None:
+                    logger.info("No active LAN address for the ESP32 API mDNS advertisement")
+                    return
+                candidate = ServiceInfo(
+                    "_safetawid._tcp.local.",
+                    "SAFETawid API._safetawid._tcp.local.",
+                    addresses=[address],
+                    port=port,
+                    properties={"path": "/api/hardware-alert", "version": "1"},
+                    server="safetawid-api.local.",
+                )
+                registration = await zeroconf.async_register_service(candidate)
+                await registration
+                service_info = candidate
+                service_address = address
+                logger.info("Advertised SAFETawid API on %s:%d via mDNS", socket.inet_ntoa(address), port)
+
+            async def watch_network_address():
+                while True:
+                    await asyncio.sleep(3)
+                    try:
+                        await refresh_advertisement()
+                    except Exception:
+                        logger.exception("Could not refresh the ESP32 API mDNS advertisement")
+
+            await refresh_advertisement()
+            discovery_task = asyncio.create_task(watch_network_address())
         except Exception:
             logger.exception("Could not advertise the ESP32 API with mDNS")
             if zeroconf:
@@ -91,6 +126,12 @@ async def lifespan(_app):
     try:
         yield
     finally:
+        if discovery_task:
+            discovery_task.cancel()
+            try:
+                await discovery_task
+            except asyncio.CancelledError:
+                pass
         if zeroconf:
             try:
                 if service_info:
