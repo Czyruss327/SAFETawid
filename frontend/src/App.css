@@ -227,6 +227,12 @@
 .ai-panel .schedule-form small,.ai-panel .alert-mode-row small { color: #647487; font-size: 12px; line-height: 1.4; }
 .ai-panel .alert-mode-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid #edf0f3; }
 .ai-panel .alert-mode-row > div { display: grid; gap: 3px; }
+.ai-panel .alert-mode-scheduled { padding: 6px 10px; border-radius: 7px; background: #eaf6f0; color: #236b55; font-size: 13px; font-weight: 700; }
+.ai-panel .schedule-mode-actions { display: flex; align-items: center; gap: 8px; }
+.ai-panel .schedule-disable-button { padding: 6px 9px; border: 1px solid #dce5e9; border-radius: 7px; background: #fff; color: #526476; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.ai-panel .schedule-disable-button:hover { border-color: #b8dfd0; background: #f3faf7; color: #236b55; }
+.ai-panel .schedule-disable-button:focus-visible { outline: 3px solid #20b889; outline-offset: 2px; }
+.ai-panel .schedule-save-button:disabled { opacity: .5; cursor: not-allowed; }
 .ai-panel .alert-mode-toggle[aria-pressed="true"] { border-color: #f0d4d4; background: #fff6f6; color: #a63c3c; }
 .ai-panel .manual-alert-controls { display: grid; gap: 10px; margin-top: 12px; }
 .ai-panel .manual-alert-indicator { display: flex; align-items: center; gap: 8px; color: #526476; font-size: 12px; font-weight: 650; }
@@ -258,6 +264,8 @@
 .theme-dark .ai-panel .manual-alert-status { color: #b9c6d4; }
 .theme-dark .ai-panel .schedule-form label,.theme-dark .ai-panel .alert-mode-row strong { color: #e2eaf2; }
 .theme-dark .ai-panel .schedule-form small,.theme-dark .ai-panel .alert-mode-row small { color: #b0bdca; }
+.theme-dark .ai-panel .alert-mode-scheduled { background: #193b2e; color: #a8e0c5; }
+.theme-dark .ai-panel .schedule-disable-button { border-color: #3a4b59; background: #18232f; color: #dce7f1; }
 .theme-dark .ai-panel .schedule-clear-button { color: #ffaaaa; }
 .theme-dark .ai-panel .schedule-form input,.theme-dark .ai-panel .schedule-configure-button,.theme-dark .ai-panel .schedule-save-button,.theme-dark .ai-panel .alert-mode-toggle { border-color: #3a4b59; background: #18232f; color: #dce7f1; }
 .theme-dark .ai-panel .alert-mode-toggle[aria-pressed="true"] { border-color: #744040; background: #311f22; color: #ffb3b3; }

@@ -137,7 +137,22 @@ hardware_alert_output_deadline = None
 hardware_last_seen_at = None
 dashboard_alert_finished = False
 hardware_manual_mode = False
+<<<<<<< HEAD
 hardware_alert_manual_latched = False
+=======
+alert_schedule = None
+
+
+def schedule_is_active(now=None):
+    """Return whether local wall time is inside the configured daily alert window."""
+    if alert_schedule is None:
+        return True
+    current = now or datetime.now().astimezone().time()
+    start, end = alert_schedule
+    if start < end:
+        return start <= current < end
+    return current >= start or current < end
+>>>>>>> 03f1abb (refactor: revise system startup based on set scheduled)
 
 
 def clear_hardware_alert():
@@ -205,7 +220,12 @@ def hardware_alert_status(request: Request):
         "active": hardware_alert_active,
         "enabled": HARDWARE_ALERT_ENABLED,
         "manual_mode": hardware_manual_mode,
+<<<<<<< HEAD
         "manual_alert": hardware_alert_manual_latched,
+=======
+        "scheduled": alert_schedule is not None,
+        "schedule_active": schedule_is_active(),
+>>>>>>> 03f1abb (refactor: revise system startup based on set scheduled)
         "remaining_ms": remaining_ms,
         "duration_ms": int(float(alert_settings["alert_duration_seconds"]) * 1000),
         "output_remaining_ms": output_remaining_ms,
@@ -217,10 +237,39 @@ class HardwareManualModeUpdate(BaseModel):
     enabled: bool
 
 
+class AlertScheduleUpdate(BaseModel):
+    start: str | None = None
+    end: str | None = None
+
+
+@app.post("/api/schedule")
+def update_alert_schedule(settings: AlertScheduleUpdate):
+    """Set or clear the daily local-time window during which alerts are allowed."""
+    global alert_schedule, hardware_manual_mode
+    if settings.start is None and settings.end is None:
+        alert_schedule = None
+        return {"scheduled": False, "active": True}
+    if not settings.start or not settings.end:
+        raise HTTPException(status_code=400, detail="Both schedule start and end times are required.")
+    try:
+        start = datetime.strptime(settings.start, "%H:%M").time()
+        end = datetime.strptime(settings.end, "%H:%M").time()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Schedule times must use HH:MM format.") from error
+    if start == end:
+        raise HTTPException(status_code=400, detail="Schedule start and end times must be different.")
+    alert_schedule = (start, end)
+    hardware_manual_mode = False
+    clear_hardware_alert()
+    return {"scheduled": True, "active": schedule_is_active(), "start": settings.start, "end": settings.end}
+
+
 @app.post("/api/hardware-alert/manual-mode")
 def update_hardware_manual_mode(settings: HardwareManualModeUpdate):
     """Tell the ESP32 whether to show its manual-mode idle signal."""
     global hardware_manual_mode
+    if settings.enabled and alert_schedule is not None:
+        raise HTTPException(status_code=409, detail="Manual mode is disabled while a schedule is configured.")
     hardware_manual_mode = settings.enabled
     if not hardware_manual_mode:
         clear_hardware_alert()
@@ -232,6 +281,7 @@ def start_manual_hardware_alert():
     """Latch a manual dashboard alert for the ESP32 to pick up on its next poll."""
     if not HARDWARE_ALERT_ENABLED:
         raise HTTPException(status_code=503, detail="Hardware alerts are disabled on the backend.")
+<<<<<<< HEAD
     global hardware_alert_active, hardware_alert_deadline, hardware_alert_output_deadline, dashboard_alert_finished, hardware_alert_manual_latched
     hardware_alert_active = True
     hardware_alert_deadline = None
@@ -239,6 +289,12 @@ def start_manual_hardware_alert():
     dashboard_alert_finished = False
     hardware_alert_manual_latched = True
     return {"status": "active", "manual": True}
+=======
+    if alert_schedule is not None:
+        raise HTTPException(status_code=409, detail="Manual alerts are disabled while a schedule is configured.")
+    activate_hardware_alert()
+    return {"status": "active", "duration_seconds": alert_settings["alert_duration_seconds"]}
+>>>>>>> 03f1abb (refactor: revise system startup based on set scheduled)
 
 
 @app.post("/api/hardware-alert/cancel")
@@ -743,6 +799,10 @@ async def detect(request: Request):
                 continue
         detections.append({"label": "Person", "confidence": round(confidence * 100, 1), "box": [x1, y1, x2, y2]})
 
+    within_schedule = schedule_is_active()
+    if not within_schedule:
+        detections = []
+
     now = datetime.now(timezone.utc).isoformat()
     event = None
     # Events mark the transition from an empty frame to an occupied frame, not every sampled frame.
@@ -762,7 +822,13 @@ async def detect(request: Request):
     )
     expire_hardware_alert_if_needed()
     detection_now = time.monotonic()
-    alert_status = alert_controller.update(people_count, zone_key, detection_now)
+    alert_status = alert_controller.update(people_count if within_schedule else 0, zone_key, detection_now)
+    if not within_schedule:
+        people_count = 0
+        clear_hardware_alert()
+        if alert_controller.alert_playing:
+            alert_controller.finish_alert(detection_now)
+        alert_status = {"trigger": False, "pending": False, "alert_playing": False}
     if alert_status["trigger"] and HARDWARE_ALERT_ENABLED and not hardware_manual_mode:
         activate_hardware_alert()
 
@@ -789,6 +855,8 @@ async def detect(request: Request):
         "alert_trigger": alert_status["trigger"],
         "alert_pending": alert_status["pending"],
         "alert_playing": alert_status["alert_playing"],
+        "scheduled": alert_schedule is not None,
+        "schedule_active": within_schedule,
         "alert_settings": {
             "one_person_dwell_seconds": ALERT_ONE_PERSON_DWELL_SECONDS,
             "two_person_dwell_seconds": ALERT_TWO_PERSON_DWELL_SECONDS,

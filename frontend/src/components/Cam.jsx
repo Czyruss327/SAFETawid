@@ -12,9 +12,8 @@ import { apiUrl } from "../api.js";
 
 const DETECTION_ZONE_STORAGE_KEY = "school-zone-detection-area";
 const ALERT_SOUND_STORAGE_KEY = "school-zone-alert-sound-enabled";
-const ALERT_SCHEDULE_STORAGE_KEY = "school-zone-daily-alert-time";
+const ALERT_SCHEDULE_STORAGE_KEY = "school-zone-daily-alert-window";
 const ALERT_MODE_STORAGE_KEY = "school-zone-alert-manual-mode";
-const LAST_SCHEDULED_ALERT_STORAGE_KEY = "school-zone-last-successful-alert";
 const THEME_STORAGE_KEY = "school-zone-theme";
 
 // The browser owns user preferences and media playback; the API owns detection state and dwell timing.
@@ -62,14 +61,18 @@ export default function Cam() {
   const [editingZone, setEditingZone] = useState(false);
   const [editingZoneIndex, setEditingZoneIndex] = useState(0);
   const [alertSchedule, setAlertSchedule] = useState(() => {
-    try { return window.localStorage.getItem(ALERT_SCHEDULE_STORAGE_KEY) || ""; }
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(ALERT_SCHEDULE_STORAGE_KEY) || "null");
+      return saved?.start && saved?.end ? saved : null;
+    }
     catch { return ""; }
   });
-  const [scheduleAlertStatus, setScheduleAlertStatus] = useState("");
   const [manualMode, setManualMode] = useState(() => {
     try { return window.localStorage.getItem(ALERT_MODE_STORAGE_KEY) === "true"; }
     catch { return false; }
   });
+  const scheduledMode = Boolean(alertSchedule?.start && alertSchedule?.end);
+  const effectiveManualMode = scheduledMode ? false : manualMode;
   const [manualAlertActive, setManualAlertActive] = useState(false);
   const [manualAlertStatus, setManualAlertStatus] = useState("");
   const [soundEnabled, setSoundEnabled] = useState(() => {
@@ -316,24 +319,28 @@ export default function Cam() {
 
   useEffect(() => {
     try {
-      if (alertSchedule) window.localStorage.setItem(ALERT_SCHEDULE_STORAGE_KEY, alertSchedule);
+      if (alertSchedule?.start && alertSchedule?.end) window.localStorage.setItem(ALERT_SCHEDULE_STORAGE_KEY, JSON.stringify(alertSchedule));
       else window.localStorage.removeItem(ALERT_SCHEDULE_STORAGE_KEY);
       window.localStorage.setItem(ALERT_MODE_STORAGE_KEY, String(manualMode));
     } catch { /* Alert preferences still apply for this session. */ }
   }, [alertSchedule, manualMode]);
 
   useEffect(() => {
-    fetch(apiUrl("/api/hardware-alert/manual-mode"), {
+    fetch(apiUrl("/api/schedule"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: manualMode }),
-    }).catch(() => {});
-  }, [manualMode]);
+      body: JSON.stringify(alertSchedule?.start && alertSchedule?.end ? alertSchedule : { start: null, end: null }),
+    }).then(() => fetch(apiUrl("/api/hardware-alert/manual-mode"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: effectiveManualMode }),
+    })).catch(() => {});
+  }, [alertSchedule, manualMode]);
 
   useEffect(() => {
-    const modeChanged = previousManualModeRef.current !== manualMode;
-    previousManualModeRef.current = manualMode;
-    if (manualMode) {
+    const modeChanged = previousManualModeRef.current !== effectiveManualMode;
+    previousManualModeRef.current = effectiveManualMode;
+    if (effectiveManualMode) {
       standbyWantedRef.current = false;
       stopStandbySound();
     }
@@ -341,6 +348,7 @@ export default function Cam() {
       stopAlertSound();
     }
     return undefined;
+<<<<<<< HEAD
   }, [manualMode]);
 
   useEffect(() => {
@@ -384,6 +392,9 @@ export default function Cam() {
     checkScheduledAlert();
     return () => window.clearInterval(timer);
   }, [alertSchedule, soundEnabled]);
+=======
+  }, [effectiveManualMode]);
+>>>>>>> 03f1abb (refactor: revise system startup based on set scheduled)
 
   useEffect(() => {
     try {
@@ -509,8 +520,13 @@ export default function Cam() {
           alertDurationRef.current = Math.max(1, Number(settings.alert_duration_seconds));
         }
         standbyDelayRef.current = settings.standby_beep_delay_seconds || 1;
-        standbyWantedRef.current = !manualMode && (data.alert_pending || data.count === 0);
-        if (manualMode) {
+        if (data.scheduled && !data.schedule_active) {
+          standbyWantedRef.current = false;
+          stopStandbySound();
+          stopAlertSound();
+        }
+        standbyWantedRef.current = (!data.scheduled || data.schedule_active) && !effectiveManualMode && (data.alert_pending || data.count === 0);
+        if (effectiveManualMode) {
           stopStandbySound();
           if (data.alert_trigger) fetch(apiUrl("/api/alert-finished"), { method: "POST" }).catch(() => {});
         } else if (data.alert_trigger) {
@@ -536,7 +552,7 @@ export default function Cam() {
       window.clearInterval(timer);
       stopStandbySound();
     };
-  }, [camera.status, camera.videoRef, detectionZone, soundEnabled, manualMode]);
+  }, [camera.status, camera.videoRef, detectionZone, soundEnabled, effectiveManualMode]);
 
   const systemStatusPanel = <AIRecognitionPanel
     modelName={result?.model || "YOLO11m"}
@@ -546,9 +562,8 @@ export default function Cam() {
     statusDetail={serviceMessage}
     detectionZone={result?.count ? "Person detected" : result ? "Clear" : "Waiting for feed"}
     schoolSchedule={alertSchedule}
-    onSchoolScheduleChange={(time) => { setAlertSchedule(time); setScheduleAlertStatus(""); }}
-    scheduleAlertStatus={scheduleAlertStatus}
-    manualMode={manualMode}
+    onSchoolScheduleChange={(schedule) => setAlertSchedule(schedule?.start ? schedule : null)}
+    manualMode={effectiveManualMode}
     onManualModeChange={setManualMode}
     onManualAlertStart={startManualAlert}
     onManualAlertStop={stopAlertSound}

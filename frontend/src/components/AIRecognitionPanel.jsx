@@ -11,7 +11,6 @@ export default function AIRecognitionPanel({
   detectionZone = "Not configured",
   schoolSchedule,
   onSchoolScheduleChange,
-  scheduleAlertStatus = "",
   manualMode = false,
   onManualModeChange,
   onManualAlertStart,
@@ -26,12 +25,12 @@ export default function AIRecognitionPanel({
 }) {
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(false);
-  const [scheduleDraft, setScheduleDraft] = useState(schoolSchedule || "");
+  const [scheduleDraft, setScheduleDraft] = useState(schoolSchedule || { start: "", end: "" });
 
   const saveSchedule = (event) => {
     // Keep the schedule in the parent so persistence and the daily timer have one source of truth.
     event.preventDefault();
-    if (!scheduleDraft) return;
+    if (!scheduleDraft.start || !scheduleDraft.end || scheduleDraft.start === scheduleDraft.end) return;
     onSchoolScheduleChange?.(scheduleDraft);
     setEditingSchedule(false);
   };
@@ -70,18 +69,19 @@ export default function AIRecognitionPanel({
         <div className="school-schedule-row">
           <span>School schedule</span>
           <div className="school-schedule-value">
-            <strong>{schoolSchedule ? `Daily at ${schoolSchedule}` : "Not configured"}</strong>
-            <button className="schedule-configure-button" type="button" onClick={() => { setScheduleDraft(schoolSchedule || "08:00"); setEditingSchedule((editing) => !editing); }}>
+            <strong>{schoolSchedule?.start && schoolSchedule?.end ? `Daily ${schoolSchedule.start}–${schoolSchedule.end}` : "Not configured"}</strong>
+            <button className="schedule-configure-button" type="button" onClick={() => { setScheduleDraft(schoolSchedule || { start: "08:00", end: "15:00" }); setEditingSchedule((editing) => !editing); }}>
               {editingSchedule ? "Cancel" : "Configure"}
             </button>
           </div>
         </div>
         {editingSchedule && <form className="schedule-form" onSubmit={saveSchedule}>
-          <label htmlFor="school-alert-time">Daily alert time</label>
-          <div><input id="school-alert-time" type="time" required value={scheduleDraft} onChange={(event) => setScheduleDraft(event.target.value)} />
-            <button className="schedule-save-button" type="submit">Save time</button></div>
+          <label htmlFor="school-alert-start">Daily active hours</label>
+          <div><input id="school-alert-start" aria-label="Start time" type="time" required value={scheduleDraft.start} onChange={(event) => setScheduleDraft({ ...scheduleDraft, start: event.target.value })} />
+            <input id="school-alert-end" aria-label="End time" type="time" required value={scheduleDraft.end} onChange={(event) => setScheduleDraft({ ...scheduleDraft, end: event.target.value })} />
+            <button className="schedule-save-button" type="submit" disabled={!scheduleDraft.start || !scheduleDraft.end || scheduleDraft.start === scheduleDraft.end}>Save schedule</button></div>
           {schoolSchedule && <button className="schedule-clear-button" type="button" onClick={() => { onSchoolScheduleChange?.(""); setEditingSchedule(false); }}>Turn off scheduled alert</button>}
-          <small>Alert repeats daily while this dashboard is open.</small>
+          <small>Detection alerts are enabled every day between these times. Set different times for an overnight schedule.</small>
         </form>}
         <div><span>Processed rate</span><strong>{inferenceRate} <small>FPS</small></strong></div>
         {showTechnicalDetails && <>
@@ -91,14 +91,13 @@ export default function AIRecognitionPanel({
           <div><span>Zone intersections</span><strong>{zoneIntersections} <small>events</small></strong></div>
         </>}
       </div>
-      {scheduleAlertStatus && <p className="schedule-alert-status" role="status">{scheduleAlertStatus}</p>}
-      <div className="alert-mode-row">
-        <div><strong>Alert mode</strong><small>{manualMode ? "Manual controls detection alerts; scheduled alerts still run." : "Detection alerts run automatically."}</small></div>
+      {schoolSchedule?.start && schoolSchedule?.end ? <div className="alert-mode-row schedule-mode-row"><div><strong>Alert mode</strong><small>Scheduled · alerts run only during the active hours above.</small></div><div className="schedule-mode-actions"><span className="alert-mode-scheduled">Scheduled</span><button className="schedule-disable-button" type="button" onClick={() => onSchoolScheduleChange?.("")}>Return to automatic/manual</button></div></div> : <div className="alert-mode-row">
+        <div><strong>Alert mode</strong><small>{manualMode ? "Manual controls detection alerts." : "Detection alerts run automatically."}</small></div>
         <button className="alert-mode-toggle" type="button" aria-pressed={manualMode} onClick={() => onManualModeChange?.(!manualMode)}>
           {manualMode ? "Manual" : "Automatic"}
         </button>
-      </div>
-      {manualMode && <div className="manual-alert-controls" aria-label="Manual alert controls">
+      </div>}
+      {!schoolSchedule?.start && manualMode && <div className="manual-alert-controls" aria-label="Manual alert controls">
         <div className={`manual-alert-indicator ${manualAlertActive ? "is-active" : "is-idle"}`} role="status">
           <i aria-hidden="true" />{manualAlertActive ? "Alert active" : "Idle · red light"}
         </div>
@@ -108,7 +107,7 @@ export default function AIRecognitionPanel({
           </button>
         </div>
       </div>}
-      {manualMode && manualAlertStatus && <p className="manual-alert-status" role="status">{manualAlertStatus}</p>}
+      {!schoolSchedule?.start && manualMode && manualAlertStatus && <p className="manual-alert-status" role="status">{manualAlertStatus}</p>}
     </section>
   );
 }
