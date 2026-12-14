@@ -335,7 +335,7 @@ export default function Cam() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled: effectiveManualMode }),
     })).catch(() => {});
-  }, [alertSchedule, manualMode]);
+  }, [alertSchedule, effectiveManualMode]);
 
   useEffect(() => {
     const modeChanged = previousManualModeRef.current !== effectiveManualMode;
@@ -348,53 +348,7 @@ export default function Cam() {
       stopAlertSound();
     }
     return undefined;
-<<<<<<< HEAD
-  }, [manualMode]);
-
-  useEffect(() => {
-    if (!alertSchedule) return undefined;
-    let firedToday = false;
-    let lastAttemptAt = 0;
-    const [hour, minute] = alertSchedule.split(":").map(Number);
-    let targetDate = new Date();
-    targetDate.setHours(hour, minute, 0, 0);
-    if (targetDate.getTime() < Date.now() - 2 * 60 * 1000) targetDate.setDate(targetDate.getDate() + 1);
-    // Polling also recovers if the tab was briefly throttled around the target time.
-    const checkScheduledAlert = () => {
-      const now = new Date();
-      if (now.toDateString() !== targetDate.toDateString()) {
-        if (now > targetDate) {
-          targetDate = new Date(now);
-          targetDate.setHours(hour, minute, 0, 0);
-          if (targetDate <= now) targetDate.setDate(targetDate.getDate() + 1);
-        }
-        return;
-      }
-      if (now < targetDate) return;
-      const today = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, "0")}-${String(targetDate.getDate()).padStart(2, "0")}`;
-      if (firedToday || now.getTime() - lastAttemptAt < 15000) return;
-      try {
-        if (window.localStorage.getItem(LAST_SCHEDULED_ALERT_STORAGE_KEY) === today) return;
-      } catch { /* Keep an in-memory guard when browser storage is unavailable. */ }
-      lastAttemptAt = now.getTime();
-      void playAlertSoundRef.current().then((played) => {
-        if (played) {
-          firedToday = true;
-          try { window.localStorage.setItem(LAST_SCHEDULED_ALERT_STORAGE_KEY, today); }
-          catch { /* The in-memory guard still prevents repeats this session. */ }
-          setScheduleAlertStatus(`Scheduled alert played at ${alertSchedule}.`);
-        } else {
-          setScheduleAlertStatus("Scheduled time reached, but the alert sound did not play. Check that sound is on.");
-        }
-      });
-    };
-    const timer = window.setInterval(checkScheduledAlert, 1000);
-    checkScheduledAlert();
-    return () => window.clearInterval(timer);
-  }, [alertSchedule, soundEnabled]);
-=======
   }, [effectiveManualMode]);
->>>>>>> 03f1abb (refactor: revise system startup based on set scheduled)
 
   useEffect(() => {
     try {

@@ -137,9 +137,7 @@ hardware_alert_output_deadline = None
 hardware_last_seen_at = None
 dashboard_alert_finished = False
 hardware_manual_mode = False
-<<<<<<< HEAD
 hardware_alert_manual_latched = False
-=======
 alert_schedule = None
 
 
@@ -152,7 +150,6 @@ def schedule_is_active(now=None):
     if start < end:
         return start <= current < end
     return current >= start or current < end
->>>>>>> 03f1abb (refactor: revise system startup based on set scheduled)
 
 
 def clear_hardware_alert():
@@ -220,12 +217,9 @@ def hardware_alert_status(request: Request):
         "active": hardware_alert_active,
         "enabled": HARDWARE_ALERT_ENABLED,
         "manual_mode": hardware_manual_mode,
-<<<<<<< HEAD
         "manual_alert": hardware_alert_manual_latched,
-=======
         "scheduled": alert_schedule is not None,
         "schedule_active": schedule_is_active(),
->>>>>>> 03f1abb (refactor: revise system startup based on set scheduled)
         "remaining_ms": remaining_ms,
         "duration_ms": int(float(alert_settings["alert_duration_seconds"]) * 1000),
         "output_remaining_ms": output_remaining_ms,
@@ -281,7 +275,8 @@ def start_manual_hardware_alert():
     """Latch a manual dashboard alert for the ESP32 to pick up on its next poll."""
     if not HARDWARE_ALERT_ENABLED:
         raise HTTPException(status_code=503, detail="Hardware alerts are disabled on the backend.")
-<<<<<<< HEAD
+    if alert_schedule is not None:
+        raise HTTPException(status_code=409, detail="Manual alerts are disabled while a schedule is configured.")
     global hardware_alert_active, hardware_alert_deadline, hardware_alert_output_deadline, dashboard_alert_finished, hardware_alert_manual_latched
     hardware_alert_active = True
     hardware_alert_deadline = None
@@ -289,12 +284,6 @@ def start_manual_hardware_alert():
     dashboard_alert_finished = False
     hardware_alert_manual_latched = True
     return {"status": "active", "manual": True}
-=======
-    if alert_schedule is not None:
-        raise HTTPException(status_code=409, detail="Manual alerts are disabled while a schedule is configured.")
-    activate_hardware_alert()
-    return {"status": "active", "duration_seconds": alert_settings["alert_duration_seconds"]}
->>>>>>> 03f1abb (refactor: revise system startup based on set scheduled)
 
 
 @app.post("/api/hardware-alert/cancel")
