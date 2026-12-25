@@ -56,6 +56,12 @@ export default function useCameraStream() {
       if (currentRequest !== requestId.current) return;
       const videoTrack = stream.getVideoTracks()[0];
       if (!videoTrack) throw new Error("Camera stream did not include a video track.");
+      videoTrack.onended = () => {
+        if (streamRef.current !== stream) return;
+        releaseStream();
+        setError("Camera disconnected. Reconnect it or choose another camera.");
+        setStatus("error");
+      };
       setCameras(devices.filter((device) => device.kind === "videoinput"));
       setCameraId(videoTrack.getSettings().deviceId ?? "");
       setStatus("live");

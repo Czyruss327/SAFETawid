@@ -18,12 +18,14 @@ export default function RecentDetectionsPanel({ events = [], unavailable = true 
       ) : (
         <ul className="event-list">{events.map((event) => <li className="event-row" key={event.id}><span className="event-dot"/><div><strong>{event.label}</strong><small>{event.time} · {event.zoneResult}</small></div><b>{event.confidence}%</b></li>)}</ul>
       )}
+      {unavailable ? <p className="alert-settings-hint" role="status">Reports are unavailable while the API is offline.</p> : <>
       <a className="log-button export-button" href={apiUrl("/api/events/export")} aria-label="Export all detection events as a CSV file">
         <Icon name="download" size={15} />Export event log CSV
       </a>
       <a className="log-button export-button" href={apiUrl("/api/telemetry/export")} aria-label="Export encrypted automated telemetry CSV file">
         <Icon name="download" size={15} />Export encrypted telemetry CSV
       </a>
+      </>}
     </section>
   );
 }

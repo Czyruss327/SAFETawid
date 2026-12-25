@@ -25,6 +25,8 @@ export default function AlertSettingsPanel() {
   const [values, setValues] = useState(defaults);
   const [presets, setPresets] = useState({ "peak-hours": null, "off-peak-hours": null });
   const [status, setStatus] = useState("Loading alert settings…");
+  const [loaded, setLoaded] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [savingPreset, setSavingPreset] = useState("");
 
@@ -40,6 +42,7 @@ export default function AlertSettingsPanel() {
       })
       .then(([settings, savedPresets]) => {
         if (active) {
+          setLoaded(true);
           setValues({ ...defaults, ...settings });
           setPresets(savedPresets);
           setStatus("");
@@ -47,7 +50,7 @@ export default function AlertSettingsPanel() {
       })
       .catch((error) => { if (active) setStatus(error.message); });
     return () => { active = false; };
-  }, []);
+  }, [reloadKey]);
 
   const loadPreset = (presetKey, label) => {
     const saved = presets[presetKey];
@@ -106,7 +109,7 @@ export default function AlertSettingsPanel() {
           <div><strong>{label}</strong><small>{presets[presetKey] ? "Preset saved" : "No preset saved yet"}</small></div>
           <div className="alert-preset-actions">
             <button type="button" onClick={() => loadPreset(presetKey, label)} disabled={!presets[presetKey] || saving || Boolean(savingPreset)}>Load</button>
-            <button type="button" onClick={() => savePreset(presetKey, label)} disabled={saving || Boolean(savingPreset)}>{savingPreset === presetKey ? "Saving…" : "Save current"}</button>
+            <button type="button" onClick={() => savePreset(presetKey, label)} disabled={!loaded || saving || Boolean(savingPreset)}>{savingPreset === presetKey ? "Saving…" : "Save current"}</button>
           </div>
         </div>
       ))}
@@ -114,12 +117,13 @@ export default function AlertSettingsPanel() {
     <form onSubmit={save}>
       {fields.map(([key, label, min, max, step, unit, format]) => <label className="alert-setting-field" key={key} htmlFor={`alert-setting-${key}`}>
         <span>{label}<small>{format(values[key])}</small></span>
-        <input id={`alert-setting-${key}`} type="number" min={min} max={max} step={step} required value={values[key]} disabled={saving} onChange={(event) => setValues((current) => ({ ...current, [key]: Number(event.target.value) }))} />
+        <input id={`alert-setting-${key}`} type="number" min={min} max={max} step={step} required value={values[key]} disabled={!loaded || saving} onChange={(event) => setValues((current) => ({ ...current, [key]: Number(event.target.value) }))} />
         <em>{unit}</em>
       </label>)}
       <p className="alert-settings-hint">A 0 second delay triggers immediately. Confidence is the minimum score required to accept a person detection.</p>
-      <button className="alert-settings-save" type="submit" disabled={saving}>{saving ? "Saving…" : "Save settings"}</button>
+      <button className="alert-settings-save" type="submit" disabled={!loaded || saving || Boolean(savingPreset)}>{saving ? "Saving…" : "Save settings"}</button>
     </form>
     {status && <p className="alert-settings-status" role="status">{status}</p>}
+    {!loaded && status !== "Loading alert settings…" && <button type="button" className="camera-action" onClick={() => { setStatus("Loading alert settings…"); setReloadKey((key) => key + 1); }}>Retry loading settings</button>}
   </section>;
 }

@@ -172,7 +172,7 @@ export default function CameraFeed({
             <div className="placeholder-symbol"><Icon name={status === "error" ? "alert" : "camera"} size={25} /></div>
             <strong>{offlineContent.title}</strong>
             <p>{status === "error" ? error : offlineContent.detail}</p>
-            <button className="primary-button" onClick={onStart}>Start camera</button>
+            <button className="primary-button" disabled={status === "starting"} onClick={onStart}>{status === "starting" ? "Connecting…" : "Start camera"}</button>
           </div>
         )}
         {live && <div className="feed-overlay"><span><i />REC</span><span className="camera-fps">CAM {cameraFps || "—"} FPS</span><span>{clock.toLocaleTimeString([], { hour12: false })}</span></div>}
@@ -196,13 +196,13 @@ export default function CameraFeed({
               {detectionZone.some(Boolean) && !editingZone && <button className="camera-action" onClick={onDetectionZoneReset}>Use full frame</button>}
             </>
           )}
-          {cameras.length > 1 && (
+          {cameras.length > 0 && (
             <select aria-label="Select camera" value={cameraId} onChange={(event) => onCameraChange(event.target.value)}>
               {cameras.map((camera, index) => <option key={camera.deviceId} value={camera.deviceId}>{camera.label || `Camera ${index + 1}`}</option>)}
             </select>
           )}
-          <button className={`camera-action ${live ? "camera-action-stop" : ""}`} onClick={live ? onStop : onStart}>
-            <span />{live ? "Stop feed" : "Start feed"}
+          <button className={`camera-action ${live ? "camera-action-stop" : ""}`} disabled={status === "starting"} onClick={live ? onStop : onStart}>
+            <span />{live ? "Stop feed" : status === "starting" ? "Connecting…" : "Start feed"}
           </button>
         </div>
       </div>
