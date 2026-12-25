@@ -1,5 +1,6 @@
 """FastAPI service for browser frame inference, alert state, persistence, and data exports."""
 
+import asyncio
 import io
 import json
 import logging
@@ -62,27 +63,61 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app):
-    """Advertise the LAN API so ESP32 devices can find it without a typed IP address."""
+    """Advertise the LAN API and refresh mDNS when the computer changes networks."""
     zeroconf = None
     service_info = None
+    service_address = None
+    discovery_task = None
     if read_bool("ESP32_DISCOVERY_ENABLED"):
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-                probe.connect(("192.0.2.1", 9))
-                address = socket.inet_aton(probe.getsockname()[0])
             port = read_int("ESP32_DISCOVERY_PORT", 8000, minimum=1, maximum=65535)
-            service_info = ServiceInfo(
-                "_safetawid._tcp.local.",
-                "SAFETawid API._safetawid._tcp.local.",
-                addresses=[address],
-                port=port,
-                properties={"path": "/api/hardware-alert", "version": "1"},
-                server="safetawid-api.local.",
-            )
             zeroconf = AsyncZeroconf(ip_version=IPVersion.V4Only)
-            registration = await zeroconf.async_register_service(service_info)
-            await registration
-            logger.info("Advertised SAFETawid API on %s:%d via mDNS", socket.inet_ntoa(address), port)
+
+            def current_lan_address():
+                try:
+                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                        probe.connect(("192.0.2.1", 9))
+                        return socket.inet_aton(probe.getsockname()[0])
+                except OSError:
+                    return None
+
+            async def refresh_advertisement():
+                nonlocal service_info, service_address
+                address = current_lan_address()
+                if address == service_address:
+                    return
+                if service_info:
+                    unregistration = await zeroconf.async_unregister_service(service_info)
+                    await unregistration
+                    service_info = None
+                    service_address = None
+                if address is None:
+                    logger.info("No active LAN address for the ESP32 API mDNS advertisement")
+                    return
+                candidate = ServiceInfo(
+                    "_safetawid._tcp.local.",
+                    "SAFETawid API._safetawid._tcp.local.",
+                    addresses=[address],
+                    port=port,
+                    properties={"path": "/api/hardware-alert", "version": "1"},
+                    server="safetawid-api.local.",
+                )
+                registration = await zeroconf.async_register_service(candidate)
+                await registration
+                service_info = candidate
+                service_address = address
+                logger.info("Advertised SAFETawid API on %s:%d via mDNS", socket.inet_ntoa(address), port)
+
+            async def watch_network_address():
+                while True:
+                    await asyncio.sleep(3)
+                    try:
+                        await refresh_advertisement()
+                    except Exception:
+                        logger.exception("Could not refresh the ESP32 API mDNS advertisement")
+
+            await refresh_advertisement()
+            discovery_task = asyncio.create_task(watch_network_address())
         except Exception:
             logger.exception("Could not advertise the ESP32 API with mDNS")
             if zeroconf:
@@ -91,6 +126,12 @@ async def lifespan(_app):
     try:
         yield
     finally:
+        if discovery_task:
+            discovery_task.cancel()
+            try:
+                await discovery_task
+            except asyncio.CancelledError:
+                pass
         if zeroconf:
             try:
                 if service_info:
@@ -138,6 +179,18 @@ hardware_last_seen_at = None
 dashboard_alert_finished = False
 hardware_manual_mode = False
 hardware_alert_manual_latched = False
+alert_schedule = None
+
+
+def schedule_is_active(now=None):
+    """Return whether local wall time is inside the configured daily alert window."""
+    if alert_schedule is None:
+        return True
+    current = now or datetime.now().astimezone().time()
+    start, end = alert_schedule
+    if start < end:
+        return start <= current < end
+    return current >= start or current < end
 
 
 def clear_hardware_alert():
@@ -206,6 +259,8 @@ def hardware_alert_status(request: Request):
         "enabled": HARDWARE_ALERT_ENABLED,
         "manual_mode": hardware_manual_mode,
         "manual_alert": hardware_alert_manual_latched,
+        "scheduled": alert_schedule is not None,
+        "schedule_active": schedule_is_active(),
         "remaining_ms": remaining_ms,
         "duration_ms": int(float(alert_settings["alert_duration_seconds"]) * 1000),
         "output_remaining_ms": output_remaining_ms,
@@ -217,10 +272,39 @@ class HardwareManualModeUpdate(BaseModel):
     enabled: bool
 
 
+class AlertScheduleUpdate(BaseModel):
+    start: str | None = None
+    end: str | None = None
+
+
+@app.post("/api/schedule")
+def update_alert_schedule(settings: AlertScheduleUpdate):
+    """Set or clear the daily local-time window during which alerts are allowed."""
+    global alert_schedule, hardware_manual_mode
+    if settings.start is None and settings.end is None:
+        alert_schedule = None
+        return {"scheduled": False, "active": True}
+    if not settings.start or not settings.end:
+        raise HTTPException(status_code=400, detail="Both schedule start and end times are required.")
+    try:
+        start = datetime.strptime(settings.start, "%H:%M").time()
+        end = datetime.strptime(settings.end, "%H:%M").time()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Schedule times must use HH:MM format.") from error
+    if start == end:
+        raise HTTPException(status_code=400, detail="Schedule start and end times must be different.")
+    alert_schedule = (start, end)
+    hardware_manual_mode = False
+    clear_hardware_alert()
+    return {"scheduled": True, "active": schedule_is_active(), "start": settings.start, "end": settings.end}
+
+
 @app.post("/api/hardware-alert/manual-mode")
 def update_hardware_manual_mode(settings: HardwareManualModeUpdate):
     """Tell the ESP32 whether to show its manual-mode idle signal."""
     global hardware_manual_mode
+    if settings.enabled and alert_schedule is not None:
+        raise HTTPException(status_code=409, detail="Manual mode is disabled while a schedule is configured.")
     hardware_manual_mode = settings.enabled
     if not hardware_manual_mode:
         clear_hardware_alert()
@@ -232,6 +316,8 @@ def start_manual_hardware_alert():
     """Latch a manual dashboard alert for the ESP32 to pick up on its next poll."""
     if not HARDWARE_ALERT_ENABLED:
         raise HTTPException(status_code=503, detail="Hardware alerts are disabled on the backend.")
+    if alert_schedule is not None:
+        raise HTTPException(status_code=409, detail="Manual alerts are disabled while a schedule is configured.")
     global hardware_alert_active, hardware_alert_deadline, hardware_alert_output_deadline, dashboard_alert_finished, hardware_alert_manual_latched
     hardware_alert_active = True
     hardware_alert_deadline = None
@@ -743,6 +829,10 @@ async def detect(request: Request):
                 continue
         detections.append({"label": "Person", "confidence": round(confidence * 100, 1), "box": [x1, y1, x2, y2]})
 
+    within_schedule = schedule_is_active()
+    if not within_schedule:
+        detections = []
+
     now = datetime.now(timezone.utc).isoformat()
     event = None
     # Events mark the transition from an empty frame to an occupied frame, not every sampled frame.
@@ -762,7 +852,13 @@ async def detect(request: Request):
     )
     expire_hardware_alert_if_needed()
     detection_now = time.monotonic()
-    alert_status = alert_controller.update(people_count, zone_key, detection_now)
+    alert_status = alert_controller.update(people_count if within_schedule else 0, zone_key, detection_now)
+    if not within_schedule:
+        people_count = 0
+        clear_hardware_alert()
+        if alert_controller.alert_playing:
+            alert_controller.finish_alert(detection_now)
+        alert_status = {"trigger": False, "pending": False, "alert_playing": False}
     if alert_status["trigger"] and HARDWARE_ALERT_ENABLED and not hardware_manual_mode:
         activate_hardware_alert()
 
@@ -789,6 +885,8 @@ async def detect(request: Request):
         "alert_trigger": alert_status["trigger"],
         "alert_pending": alert_status["pending"],
         "alert_playing": alert_status["alert_playing"],
+        "scheduled": alert_schedule is not None,
+        "schedule_active": within_schedule,
         "alert_settings": {
             "one_person_dwell_seconds": ALERT_ONE_PERSON_DWELL_SECONDS,
             "two_person_dwell_seconds": ALERT_TWO_PERSON_DWELL_SECONDS,
