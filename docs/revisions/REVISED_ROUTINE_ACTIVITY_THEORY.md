@@ -1,0 +1,5 @@
+**Routine Activity Theory**
+
+Routine Activity Theory, developed by Cohen and Felson (1979), explains how harmful events can occur when a potential hazard, a suitable target, and the absence of a capable guardian converge. In the context of this study, moving vehicles represent a potential hazard, pedestrians near a crossing may be exposed to risk, and the availability of attentive supervision affects the presence of a capable guardian.
+
+SAFETawid is framed as a supplementary monitoring aid within this context. Its camera-based model detects people in the configured view, and its alert logic can notify an operator and, when enabled, activate the ESP32-S3 LED and buzzer hardware. The evaluation demonstration showed automatic start of detection monitoring at a configured schedule. In the current repository version, monitoring is started through the application; its configured schedule plays an alert sound but does not start detection. The prototype can provide information to support human supervision, but it does not replace a guard or establish that a traffic hazard has been prevented.

@@ -1,0 +1,7 @@
+**Ethical Considerations**
+
+The Polytechnic University of the Philippines University Research Ethics Committee approved the research on November 5, 2026, under Campus Code CM-ROS-BSIT-2026-021. The 20-person prototype-evaluation survey was conducted after approval. Its respondents viewed a system demonstration video and completed a questionnaire. The 25-person Market Validation and Needs Assessment Survey was a separate activity with different respondents and contributed to Objectives 1 and 2.
+
+The demonstration video showed members of the research team acting as pedestrians and the SAFETawid prototype responding to the camera input and activating its alert hardware. The video was used to orient respondents and provide a common demonstration; survey responses, rather than the video itself, were analyzed as the primary data for system evaluation. Access, storage, retention, and deletion of the video and survey records should follow the approved research protocol.
+
+The prototype detects the general person class and does not identify people as students or perform facial recognition, biometric identification, or emotion recognition. During normal operation, sampled camera frames are processed in memory and are not saved by the detection workflow. Event and telemetry records are stored locally by the application; although export functions are available, those records were not used as primary evaluation data in this study. The system is intended as a supplementary aid and does not replace human supervision or judgment.

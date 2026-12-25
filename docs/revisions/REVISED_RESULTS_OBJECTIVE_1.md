@@ -1,0 +1,9 @@
+**Objective 1: Existing Road Safety Concerns, Pedestrian-Related Risks, and Current Traffic Management Practices in School Zones Along Primary Roads in Santa Rosa, Laguna**
+
+A Market Validation and Needs Assessment Survey was completed by 25 respondents from Santa Rosa. Respondents included 12 students (48%), 4 commuters (16%), 3 motorists (12%), 3 teachers (12%), 2 parents (8%), and 1 sales/private-sector worker (4%). Most respondents were 18–24 years old (15, 60%). Sixteen respondents (64%) were from or traveled through urban city-center areas, 8 (32%) from suburban areas, and 1 (4%) from an outer barangay.
+
+The most frequently reported road-safety concern was overspeeding vehicles and motorcycles, selected by 21 respondents (84%). Poorly lit pedestrian crossings and drivers ignoring static school-zone signs were each selected by 17 respondents (68%). Crowded sidewalks during dismissal were reported by 16 respondents (64%), lack of real-time alerts by 14 (56%), and lack of visible traffic enforcers by 12 (48%). These are respondents’ reported observations, not independent traffic measurements.
+
+On the five-point risk items, the mean rating for near-miss accidents or chaotic traffic was 3.24 (SD = 0.83), interpreted as moderate to frequent. Perceived danger to students during dismissal had a mean of 3.60 (SD = 1.08), interpreted as high severity. Seventeen respondents (68%) reported no awareness of existing safety-monitoring technology in their area, while 8 (32%) reported awareness of basic measures. All 25 respondents indicated willingness to support or use an AI-based detection-and-alert system, and all 25 selected the Santa Rosa City LGU as the preferred funding or implementing entity.
+
+These survey findings identify concerns that informed the prototype requirements. They do not establish the measured frequency of crashes or prove that SAFETawid reduces risk.

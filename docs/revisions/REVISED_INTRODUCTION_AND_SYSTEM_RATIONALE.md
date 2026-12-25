@@ -1,0 +1,13 @@
+**Introduction**
+
+Student pedestrian safety is a concern around schools located along busy roads, especially during arrival and dismissal periods. Static signs and manual observation may not provide continuous information about activity in a crossing area. This study develops SAFETawid as a camera-based prototype to assist monitoring by detecting people in a user-defined area and presenting the results to an operator.
+
+SAFETawid uses a YOLO11 object-detection model selected during installation. The prototype runs inference on a laptop, receives camera input through the computer’s webcam interface, and displays detection results in a dashboard. In the test setup, Iriun Webcam presents an external device as the laptop’s webcam. The user can draw rectangular detection areas and adjust the confidence threshold and alert settings in the dashboard. The default confidence threshold is 0.65. When configured alert conditions are met, the dashboard can provide an audible alert and an ESP32-S3 connected over local Wi-Fi can control the physical LED and buzzer outputs. The system detects the general person class; it does not distinguish students from other people.
+
+The prototype is intended to support, rather than replace, the judgment and actions of school or traffic personnel. It does not independently measure vehicle speed, estimate a person’s distance from the road, or determine whether a detected person is a student. Its evaluation is limited to the implemented laptop, camera, dashboard, detection model, and alert hardware configuration. Any wider deployment or effect on accident rates would require separate evaluation.
+
+**Background of the Study: System Rationale**
+
+The study addresses the need for an additional monitoring aid in school crossing areas. SAFETawid combines camera-based person detection with dashboard notifications and an optional physical alert controller. Its prototype configuration uses a laptop to run the detection service and dashboard, Iriun Webcam to provide camera input from an external device, and an ESP32-S3 controller with LEDs, resistors, and a passive buzzer for physical alerts. The application operates locally; camera frames are processed in memory during normal detection and are not saved by that workflow. Local event and telemetry records support later review.
+
+The prototype is a technical demonstration of an integrated detection-and-alert workflow. It has not been shown to reduce accidents, identify students as a distinct class, or generalize its performance to all school zones. The current study evaluates stakeholder survey responses; technical measurement of FPS, mAP@0.5, and end-to-end alert latency is recommended for future research rather than reported as a result of this study.
