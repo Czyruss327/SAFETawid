@@ -23,6 +23,7 @@ export default function CameraFeed({
   frameHeight,
   cameraFps = 0,
   detectionZone,
+  roadArea,
   editingZone,
   editingZoneIndex = 0,
   onEditDetectionZone,
@@ -144,12 +145,12 @@ export default function CameraFeed({
             onPointerCancel={cancelZoneEditing}
           >
             {editingZone && <rect x="0" y="0" width={viewWidth} height={viewHeight} className="zone-editor-hit-area" />}
-            {detections.map(({ box, confidence }, index) => {
+            {detections.map(({ box, confidence, trackId, motion }, index) => {
               const [x1, y1, x2, y2] = box;
               return (
                 <g key={`${index}-${box.join(",")}`}>
                   <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} />
-                  <text x={x1 + 4} y={Math.max(18, y1 - 6)}>Person {Math.round(confidence)}%</text>
+                  <text x={x1 + 4} y={Math.max(18, y1 - 6)}>Person {trackId ?? ""} {motion || ""} {Math.round(confidence)}%</text>
                 </g>
               );
             })}
@@ -159,10 +160,16 @@ export default function CameraFeed({
                 <text x={zone.x * viewWidth + 8} y={zone.y * viewHeight + 22}>DETECTION AREA {index + 1}</text>
               </g>
             ))}
+            {roadArea && !draftZone && (
+              <g className="detection-zone-shape">
+                <rect x={roadArea.x * viewWidth} y={roadArea.y * viewHeight} width={roadArea.width * viewWidth} height={roadArea.height * viewHeight} />
+                <text x={roadArea.x * viewWidth + 8} y={roadArea.y * viewHeight + 22}>ROAD REVIEW AREA</text>
+              </g>
+            )}
             {draftZone && (
               <rect className="detection-zone-draft" x={draftZone.x * viewWidth} y={draftZone.y * viewHeight} width={draftZone.width * viewWidth} height={draftZone.height * viewHeight} />
             )}
-            {editingZone && <text className="zone-editor-instruction" x={viewWidth / 2} y={28} textAnchor="middle">Drag to draw the detection area</text>}
+            {editingZone && <text className="zone-editor-instruction" x={viewWidth / 2} y={28} textAnchor="middle">{editingZoneIndex === -1 ? "Drag to draw the road area" : "Drag to draw the detection area"}</text>}
           </svg>
         )}
         <div className="view-vignette" />

@@ -16,7 +16,7 @@ export default function RecentDetectionsPanel({ events = [], unavailable = true 
           <p>{unavailable ? "Detection events with timestamps, confidence, and zone results will appear here when the AI service is connected." : "New pedestrian detections will appear here."}</p>
         </div>
       ) : (
-        <ul className="event-list">{events.map((event) => <li className="event-row" key={event.id}><span className="event-dot"/><div><strong>{event.label}</strong><small>{event.time} · {event.zoneResult}</small></div><b>{event.confidence}%</b></li>)}</ul>
+          <ul className="event-list">{events.map((event) => <li className="event-row" key={event.id}><span className="event-dot"/><div><strong>{event.label}</strong><small>{event.time} · {event.zoneResult}</small>{event.evidenceUrl && <a href={apiUrl(event.evidenceUrl)} target="_blank" rel="noreferrer">Review frame</a>}</div><b>{event.confidence}%</b></li>)}</ul>
       )}
       {unavailable ? <p className="alert-settings-hint" role="status">Reports are unavailable while the API is offline.</p> : <>
       <a className="log-button export-button" href={apiUrl("/api/events/export")} aria-label="Export all detection events as a CSV file">

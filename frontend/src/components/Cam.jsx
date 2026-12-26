@@ -59,6 +59,10 @@ export default function Cam() {
   const [performanceSamples, setPerformanceSamples] = useState([]);
   const [cameraFps, setCameraFps] = useState(0);
   const [detectionZone, setDetectionZone] = useState(loadDetectionZone);
+  const [roadArea, setRoadArea] = useState(() => {
+    try { return JSON.parse(window.localStorage.getItem("safetawid-road-area")) || null; }
+    catch { return null; }
+  });
   const [editingZone, setEditingZone] = useState(false);
   const [editingZoneIndex, setEditingZoneIndex] = useState(0);
   const [alertSchedule, setAlertSchedule] = useState(() => {
@@ -350,6 +354,13 @@ export default function Cam() {
 
   useEffect(() => {
     try {
+      if (roadArea) window.localStorage.setItem("safetawid-road-area", JSON.stringify(roadArea));
+      else window.localStorage.removeItem("safetawid-road-area");
+    } catch { /* Session-only configuration if storage is unavailable. */ }
+  }, [roadArea]);
+
+  useEffect(() => {
+    try {
       if (detectionZone.some(Boolean)) window.localStorage.setItem(DETECTION_ZONE_STORAGE_KEY, JSON.stringify(detectionZone.filter(Boolean)));
       else window.localStorage.removeItem(DETECTION_ZONE_STORAGE_KEY);
     } catch {
@@ -480,6 +491,7 @@ export default function Cam() {
           headers: {
             "Content-Type": "image/jpeg",
             "X-Detection-Zone": JSON.stringify(detectionZone.filter(Boolean)),
+            "X-Road-Area": JSON.stringify(roadArea),
           },
           body: frame,
         });
@@ -499,6 +511,7 @@ export default function Cam() {
             time: sampleTime,
             fps: Number(data.inference_fps),
             latencyMs: Number(data.inference_ms),
+            trackingMs: Number(data.tracking_ms),
             people: Number(data.count),
           }].slice(-30));
         }
@@ -543,7 +556,7 @@ export default function Cam() {
       window.clearInterval(timer);
       stopStandbySound();
     };
-  }, [camera.status, camera.videoRef, detectionZone, soundEnabled, effectiveManualMode]);
+  }, [camera.status, camera.videoRef, detectionZone, roadArea, soundEnabled, effectiveManualMode]);
 
   const detectionLive = camera.status === "live" && serviceState === "live" && backendState === "online";
   const systemStatusPanel = <AIRecognitionPanel
@@ -666,11 +679,12 @@ export default function Cam() {
               frameHeight={result?.frame_height}
               cameraFps={cameraFps}
               detectionZone={detectionZone}
+              roadArea={roadArea}
               editingZone={editingZone}
               editingZoneIndex={editingZoneIndex}
               onEditingZoneChange={setEditingZone}
               onEditDetectionZone={(index) => { setEditingZoneIndex(index); setEditingZone(true); }}
-              onDetectionZoneChange={(zone, index) => setDetectionZone((zones) => {
+              onDetectionZoneChange={(zone, index) => index === -1 ? setRoadArea(zone) : setDetectionZone((zones) => {
                 const next = [...zones];
                 next[index] = zone;
                 return next.slice(0, 2);
@@ -711,6 +725,13 @@ export default function Cam() {
                 document.getElementById("live-monitoring")?.scrollIntoView({ behavior: "smooth" });
               }}>{detectionZone[index] ? "Edit" : "Draw"} area {index + 1}</button>)}
               {detectionZone.some(Boolean) && <button type="button" className="camera-action" onClick={() => { setDetectionZone([]); setEditingZone(false); }}>Use full frame</button>}
+              <h3>Potential jaywalking</h3>
+              <p>{roadArea ? "Road area enabled." : "Road area disabled."} Draw a rectangle over the road or crossing to enable review events. Sustained presence can be legal or directed by an enforcer. Triggering frames are saved as evidence.</p>
+              <button type="button" className="camera-action" disabled={camera.status !== "live"} onClick={() => {
+                setEditingZoneIndex(-1); setEditingZone(true); setActivePanel(null);
+                document.getElementById("live-monitoring")?.scrollIntoView({ behavior: "smooth" });
+              }}>{roadArea ? "Edit road area" : "Draw road area"}</button>
+              {roadArea && <button type="button" className="camera-action" onClick={() => setRoadArea(null)}>Disable road area</button>}
             </section>}
             {activePanel === "device" && <>
               <section className="panel operator-panel">

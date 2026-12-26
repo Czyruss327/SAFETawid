@@ -1,6 +1,7 @@
 const chartDefinitions = [
   { key: "fps", title: "Processing speed", unit: "FPS", color: "#258c70", tone: "green", format: (value) => value.toFixed(1) },
   { key: "latencyMs", title: "Inference time", unit: "ms", color: "#547fc8", tone: "blue", format: (value) => Math.round(value).toString() },
+  { key: "trackingMs", title: "Position tracking time", unit: "ms", color: "#547fc8", tone: "blue", format: (value) => value.toFixed(2) },
   { key: "people", title: "People in view", unit: "people", color: "#d58b38", tone: "amber", format: (value) => Math.round(value).toString() },
 ];
 

@@ -14,6 +14,7 @@ from contextlib import closing
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 from csv import writer
 from io import StringIO
 
@@ -31,9 +32,13 @@ from zeroconf.asyncio import AsyncZeroconf
 
 try:
     from .alert_logic import PedestrianAlertController
+    from .potential_jaywalking import TrackedRoadDetector
+    from .position_tracking import PositionTracker
     from .runtime_config import read_bool, read_device, read_float, read_int
 except ImportError:
     from alert_logic import PedestrianAlertController
+    from potential_jaywalking import TrackedRoadDetector
+    from position_tracking import PositionTracker
     from runtime_config import read_bool, read_device, read_float, read_int
 
 
@@ -157,6 +162,8 @@ started_at = time.monotonic()
 frame_times = deque(maxlen=30)
 last_retention_cleanup = 0.0
 person_was_present = False
+road_detector = TrackedRoadDetector()
+position_tracker = PositionTracker()
 alert_controller = PedestrianAlertController(
     ALERT_ONE_PERSON_DWELL_SECONDS,
     ALERT_TWO_PERSON_DWELL_SECONDS,
@@ -368,6 +375,11 @@ def initialize_database():
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 people_seen INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS event_evidence (
+                event_id TEXT PRIMARY KEY REFERENCES detection_events(id),
+                image_jpeg BLOB NOT NULL,
+                area_json TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS telemetry_records (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 timestamp_utc TEXT NOT NULL,
@@ -404,6 +416,7 @@ def cleanup_expired_records():
     cutoff = datetime.now(timezone.utc).timestamp() - DATA_RETENTION_DAYS * 86400
     cutoff_iso = datetime.fromtimestamp(cutoff, timezone.utc).isoformat()
     with closing(connect_database()) as connection:
+        connection.execute("DELETE FROM event_evidence WHERE event_id < ?", (cutoff_iso,))
         connection.execute("DELETE FROM telemetry_records WHERE timestamp_utc < ?", (cutoff_iso,))
         # Event IDs are UTC ISO timestamps; the display-only event time is a local HH:MM:SS string.
         connection.execute("DELETE FROM detection_events WHERE id < ?", (cutoff_iso,))
@@ -414,12 +427,15 @@ def get_recent_events(limit=100):
     """Return newest-first event rows in the camelCase shape expected by the dashboard."""
     with closing(connect_database()) as connection:
         rows = connection.execute(
-            "SELECT id, label, time, confidence, zone_result FROM detection_events ORDER BY id DESC LIMIT ?",
+            "SELECT id, label, time, confidence, zone_result, "
+            "EXISTS(SELECT 1 FROM event_evidence WHERE event_id = detection_events.id) AS has_evidence "
+            "FROM detection_events ORDER BY id DESC LIMIT ?",
             (limit,),
         ).fetchall()
     return [
         {"id": row["id"], "label": row["label"], "time": row["time"],
-         "confidence": row["confidence"], "zoneResult": row["zone_result"]}
+         "confidence": row["confidence"], "zoneResult": row["zone_result"],
+         "evidenceUrl": f"/api/events/evidence?event_id={quote(row['id'], safe='')}" if row["has_evidence"] else None}
         for row in rows
     ]
 
@@ -692,6 +708,27 @@ def summary():
     }
 
 
+def capture_road_evidence(connection, event_id, image, area):
+    """F04 integration hook. Store the triggering frame and configured area with the event."""
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=85)
+    connection.execute(
+        "INSERT INTO event_evidence (event_id, image_jpeg, area_json) VALUES (?, ?, ?)",
+        (event_id, buffer.getvalue(), json.dumps(area)),
+    )
+
+
+@app.get("/api/events/evidence")
+def get_event_evidence(event_id: str):
+    with closing(connect_database()) as connection:
+        row = connection.execute(
+            "SELECT image_jpeg FROM event_evidence WHERE event_id = ?", (event_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Evidence not found.")
+    return Response(content=row["image_jpeg"], media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/events/export")
 def export_events():
     """Export the full event history as a spreadsheet-friendly UTF-8 CSV."""
@@ -785,6 +822,10 @@ async def detect(request: Request):
     except Exception as error:
         raise HTTPException(status_code=400, detail="Frame must be a valid JPEG or PNG image.") from error
     detection_zone = parse_detection_zone(request.headers.get("x-detection-zone"))
+    road_zones = parse_detection_zone(request.headers.get("x-road-area"))
+    if road_zones and len(road_zones) != 1:
+        raise HTTPException(status_code=400, detail="Configure one road area.")
+    road_area = road_zones[0] if road_zones else None
 
     try:
         loaded_model = get_model()
@@ -808,6 +849,7 @@ async def detect(request: Request):
         raise HTTPException(status_code=503, detail=f"Detection model failed: {error}") from error
 
     detections = []
+    all_people = []
     # Zone membership uses the box center, so partial overlap at a zone edge does not count as entry.
     for box in result.boxes:
         class_id = int(box.cls[0].item())
@@ -818,6 +860,8 @@ async def detect(request: Request):
         if confidence < CONFIDENCE_THRESHOLD:
             continue
         x1, y1, x2, y2 = [int(value) for value in box.xyxy[0].tolist()]
+        person = {"label": "Person", "confidence": round(confidence * 100, 1), "box": [x1, y1, x2, y2]}
+        all_people.append(person)
         if detection_zone:
             center_x = ((x1 + x2) / 2) / image.width
             center_y = ((y1 + y2) / 2) / image.height
@@ -827,7 +871,7 @@ async def detect(request: Request):
                 for zone in detection_zone
             ):
                 continue
-        detections.append({"label": "Person", "confidence": round(confidence * 100, 1), "box": [x1, y1, x2, y2]})
+        detections.append(person)
 
     within_schedule = schedule_is_active()
     if not within_schedule:
@@ -852,6 +896,13 @@ async def detect(request: Request):
     )
     expire_hardware_alert_if_needed()
     detection_now = time.monotonic()
+    tracking_started = time.perf_counter()
+    position_tracker.update(all_people if within_schedule else [], image.width, image.height, detection_now)
+    tracking_ms = (time.perf_counter() - tracking_started) * 1000
+    road_events = road_detector.update(
+        all_people if within_schedule else [], road_area if within_schedule else None,
+        image.width, image.height, detection_now,
+    )
     alert_status = alert_controller.update(people_count if within_schedule else 0, zone_key, detection_now)
     if not within_schedule:
         people_count = 0
@@ -868,6 +919,14 @@ async def detect(request: Request):
                 "INSERT INTO detection_events (id, label, time, confidence, zone_result) VALUES (?, ?, ?, ?, ?)",
                 (event["id"], event["label"], event["time"], event["confidence"], event["zoneResult"]),
             )
+        for road_event in road_events:
+            road_id = now + f"-road-{road_event['trackId']}"
+            connection.execute(
+                "INSERT INTO detection_events (id, label, time, confidence, zone_result) VALUES (?, ?, ?, ?, ?)",
+                (road_id, "Potential jaywalking", datetime.now().astimezone().strftime("%H:%M:%S"),
+                 road_event["confidence"], "Road presence for 1 second with observed movement; review required"),
+            )
+            capture_road_evidence(connection, road_id, image, road_area)
         connection.commit()
     # This deque yields a rolling processed-frame rate; it is not the camera's capture FPS.
     frame_times.append(time.monotonic())
@@ -899,6 +958,7 @@ async def detect(request: Request):
         "total_people_seen": get_people_seen(),
         "inference_fps": round(fps, 1),
         "inference_ms": round(inference_ms, 1),
+        "tracking_ms": round(tracking_ms, 3),
         "request_ms": round(request_ms, 1),
         "frame_width": image.width,
         "frame_height": image.height,
