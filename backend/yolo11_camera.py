@@ -20,7 +20,7 @@ def camera_source(value):
 def parse_args():
     parser = argparse.ArgumentParser(description="Run direct YOLO11 person detection on a camera.")
     parser.add_argument("--camera", type=camera_source, default=0, help="Camera index, video path, or stream URL (default: 0).")
-    parser.add_argument("--model", default="yolo11m.pt", help="YOLO model path or Ultralytics model name (default: yolo11m.pt).")
+    parser.add_argument("--model", default="yolo11n.pt", help="YOLO model path or Ultralytics model name (default: yolo11n.pt).")
     parser.add_argument("--device", default="auto", help="Inference device: auto, 0, cuda:0, or cpu (default: auto).")
     parser.add_argument("--imgsz", type=int, default=416, help="Inference image size (default: 416).")
     parser.add_argument("--conf", type=float, default=0.65, help="Minimum detection confidence (default: 0.65).")

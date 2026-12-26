@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import { apiUrl } from "../api.js";
 
-export default function HardwareAlertNote() {
-  const [hardware, setHardware] = useState(null);
+export default function HardwareAlertNote({ hardware }) {
   const [setupNetworkDetected, setSetupNetworkDetected] = useState(false);
 
   useEffect(() => {
@@ -17,20 +15,13 @@ export default function HardwareAlertNote() {
     };
     checkSetupNetwork();
     const setupTimer = window.setInterval(checkSetupNetwork, 2500);
-    const refresh = () => fetch(apiUrl("/api/hardware-alert"))
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error("status unavailable")))
-      .then((data) => { if (active) setHardware(data); })
-      .catch(() => { if (active) setHardware(null); });
-    refresh();
-    const hardwareTimer = window.setInterval(refresh, 2000);
     return () => {
       active = false;
       window.clearInterval(setupTimer);
-      window.clearInterval(hardwareTimer);
     };
   }, []);
 
-  const message = !hardware
+  const message = hardware === undefined ? "Checking hardware status…" : !hardware
     ? "Could not read hardware status from the detection service."
     : !hardware.enabled
       ? "Hardware alerts are disabled. Enable allowEsp32LanAccess and hardwareAlertsEnabled in desktop-config.json, then restart the app."

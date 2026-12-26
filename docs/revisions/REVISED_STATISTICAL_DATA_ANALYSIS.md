@@ -1,0 +1,7 @@
+**Statistical Data Analysis**
+
+The 25 responses to the Market Validation and Needs Assessment Survey were summarized for Objectives 1 and 2 using frequency counts, percentages, and weighted means with standard deviations where applicable. The same 25-person survey results inform both objectives. Objective 2 uses the final demographic, hazard, and risk figures shown in the revised Objective 1 and Objective 2 results sections.
+
+The separate 20-person prototype-evaluation survey was analyzed by respondent group and rated dimension. The five school administrators’ ratings were summarized for Functional Usability and Relevance. The 15 IT experts’ ratings were summarized for Functional Suitability, Reliability, and Performance Efficiency. Four-point Likert weighted means and their verbal interpretations are reported as respondents’ assessments of the demonstrated prototype. The two-second alert item is included as a perception rating only. The four-point interpretation bands are 3.26–4.00 (Highly Acceptable), 2.51–3.25 (Acceptable), 1.76–2.50 (Less Acceptable), and 1.00–1.75 (Not Acceptable).
+
+No FPS, mAP@0.5, or measured end-to-end latency results are reported as outcomes of this study. Although the software can export event and telemetry data, those exports were not used as primary evaluation data. Technical benchmarks may be conducted by future researchers using the available logs and additional labeled test data and timing procedures.

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import useCameraStream from "../hooks/useCameraStream.js";
 import AIRecognitionPanel from "./AIRecognitionPanel.jsx";
 import CameraFeed from "./CameraFeed.jsx";
+import DetectionAreaPreview from "./DetectionAreaPreview.jsx";
 import ClockBadge from "./ClockBadge.jsx";
 import HardwareAlertNote from "./HardwareAlertNote.jsx";
 import Icon from "./Icon.jsx";
@@ -33,7 +34,7 @@ export default function Cam() {
   const camera = useCameraStream();
   const [clock, setClock] = useState(() => new Date());
   const canvasRef = useRef(null);
-  const menuRef = useRef(null);
+  const dialogRef = useRef(null);
   const standbyTimerRef = useRef(null);
   const standbyAudioRef = useRef(null);
   const playAlertSoundRef = useRef(null);
@@ -58,6 +59,10 @@ export default function Cam() {
   const [performanceSamples, setPerformanceSamples] = useState([]);
   const [cameraFps, setCameraFps] = useState(0);
   const [detectionZone, setDetectionZone] = useState(loadDetectionZone);
+  const [roadArea, setRoadArea] = useState(() => {
+    try { return JSON.parse(window.localStorage.getItem("safetawid-road-area")) || null; }
+    catch { return null; }
+  });
   const [editingZone, setEditingZone] = useState(false);
   const [editingZoneIndex, setEditingZoneIndex] = useState(0);
   const [alertSchedule, setAlertSchedule] = useState(() => {
@@ -85,7 +90,8 @@ export default function Cam() {
   });
   const [wideScreen, setWideScreen] = useState(() => window.matchMedia("(min-width: 1200px)").matches);
   const [activePanel, setActivePanel] = useState(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [backendState, setBackendState] = useState("checking");
+  const [hardware, setHardware] = useState(undefined);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [isInstalled, setIsInstalled] = useState(() => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true);
   const [installHelp, setInstallHelp] = useState(false);
@@ -129,25 +135,21 @@ export default function Cam() {
   }, []);
 
   useEffect(() => {
-    if (!activePanel && !menuOpen) return undefined;
-    const closeOnEscape = (event) => {
-      if (event.key === "Escape") {
-        setActivePanel(null);
-        setMenuOpen(false);
-      }
+    if (!activePanel) return undefined;
+    const previous = document.activeElement;
+    const dialog = dialogRef.current;
+    dialog?.querySelector("button")?.focus();
+    const handleKeys = (event) => {
+      if (event.key === "Escape") setActivePanel(null);
+      if (event.key !== "Tab" || !dialog) return;
+      const items = [...dialog.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex="0"]')];
+      if (!items.length) return;
+      if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items.at(-1).focus(); }
+      else if (!event.shiftKey && document.activeElement === items.at(-1)) { event.preventDefault(); items[0].focus(); }
     };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [activePanel, menuOpen]);
-
-  useEffect(() => {
-    if (!menuOpen) return undefined;
-    const closeOnOutsideClick = (event) => {
-      if (!menuRef.current?.contains(event.target)) setMenuOpen(false);
-    };
-    window.addEventListener("pointerdown", closeOnOutsideClick);
-    return () => window.removeEventListener("pointerdown", closeOnOutsideClick);
-  }, [menuOpen]);
+    window.addEventListener("keydown", handleKeys);
+    return () => { window.removeEventListener("keydown", handleKeys); previous?.focus?.(); };
+  }, [activePanel]);
 
   useEffect(() => {
     try { window.localStorage.setItem(THEME_STORAGE_KEY, darkMode ? "dark" : "light"); }
@@ -352,6 +354,13 @@ export default function Cam() {
 
   useEffect(() => {
     try {
+      if (roadArea) window.localStorage.setItem("safetawid-road-area", JSON.stringify(roadArea));
+      else window.localStorage.removeItem("safetawid-road-area");
+    } catch { /* Session-only configuration if storage is unavailable. */ }
+  }, [roadArea]);
+
+  useEffect(() => {
+    try {
       if (detectionZone.some(Boolean)) window.localStorage.setItem(DETECTION_ZONE_STORAGE_KEY, JSON.stringify(detectionZone.filter(Boolean)));
       else window.localStorage.removeItem(DETECTION_ZONE_STORAGE_KEY);
     } catch {
@@ -408,17 +417,54 @@ export default function Cam() {
   }, []);
 
   useEffect(() => {
+    if (camera.status === "live") return undefined;
     let active = true;
-    fetch(apiUrl("/api/summary"))
-      .then((response) => {
-        if (!response.ok) throw new Error("Detection service is unavailable");
-        return response.json();
-      })
-      .then((data) => {
-        if (active) setEvents(data.events || []);
-      })
-      .catch(() => {});
+    queueMicrotask(() => {
+      if (!active) return;
+      setServiceState("checking");
+      setResult(null);
+      setEditingZone(false);
+    });
     return () => { active = false; };
+  }, [camera.status]);
+
+  useEffect(() => {
+    let active = true;
+    let busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const response = await fetch(apiUrl("/api/summary"));
+        if (!response.ok) throw new Error("Service unavailable");
+        const data = await response.json();
+        if (active) { setBackendState("online"); if (camera.status !== "live") setEvents(data.events || []); }
+      } catch {
+        if (active) { setBackendState("offline"); setHardware(null); }
+      } finally { busy = false; }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [camera.status]);
+
+  useEffect(() => {
+    let active = true;
+    let busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const response = await fetch(apiUrl("/api/hardware-alert"));
+        if (!response.ok) throw new Error("Hardware status unavailable");
+        const data = await response.json();
+        if (active) setHardware(data);
+      } catch { if (active) setHardware(null); }
+      finally { busy = false; }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
 
   useEffect(() => {
@@ -445,6 +491,7 @@ export default function Cam() {
           headers: {
             "Content-Type": "image/jpeg",
             "X-Detection-Zone": JSON.stringify(detectionZone.filter(Boolean)),
+            "X-Road-Area": JSON.stringify(roadArea),
           },
           body: frame,
         });
@@ -464,9 +511,11 @@ export default function Cam() {
             time: sampleTime,
             fps: Number(data.inference_fps),
             latencyMs: Number(data.inference_ms),
+            trackingMs: Number(data.tracking_ms),
             people: Number(data.count),
           }].slice(-30));
         }
+        setBackendState("online");
         setServiceState("live");
         setServiceMessage("Python is processing the live camera feed.");
         const settings = data.alert_settings || {};
@@ -492,6 +541,7 @@ export default function Cam() {
         }
       } catch (error) {
         if (active) {
+          setBackendState("offline");
           setServiceState("error");
           setServiceMessage(error.message || "Unable to reach the Python detection service.");
         }
@@ -506,15 +556,16 @@ export default function Cam() {
       window.clearInterval(timer);
       stopStandbySound();
     };
-  }, [camera.status, camera.videoRef, detectionZone, soundEnabled, effectiveManualMode]);
+  }, [camera.status, camera.videoRef, detectionZone, roadArea, soundEnabled, effectiveManualMode]);
 
+  const detectionLive = camera.status === "live" && serviceState === "live" && backendState === "online";
   const systemStatusPanel = <AIRecognitionPanel
     modelName={result?.model || "YOLO11m"}
     modelDescription={result?.device ? `Python person detection model · ${result.device} inference` : "Python person detection model · automatic device selection"}
-    status={serviceState === "live" ? "LIVE" : serviceState === "error" ? "OFFLINE" : "CONNECTING"}
-    statusMessage={serviceState === "live" ? "Detection feed active" : serviceState === "error" ? "Detection service unavailable" : "Connecting to Python service"}
-    statusDetail={serviceMessage}
-    detectionZone={result?.count ? "Person detected" : result ? "Clear" : "Waiting for feed"}
+    status={detectionLive ? "LIVE" : backendState === "offline" || serviceState === "error" ? "OFFLINE" : "STANDBY"}
+    statusMessage={detectionLive ? "Detection feed active" : backendState === "offline" || serviceState === "error" ? "Detection service unavailable" : "Waiting for live detection"}
+    statusDetail={serviceState === "error" ? serviceMessage : backendState === "offline" ? "Check that the detection service is running." : detectionLive ? serviceMessage : "Start the camera to process live frames."}
+    detectionZone={!detectionLive ? "Waiting for feed" : result?.count ? "Person detected" : "Clear"}
     schoolSchedule={alertSchedule}
     onSchoolScheduleChange={(schedule) => setAlertSchedule(schedule?.start ? schedule : null)}
     manualMode={effectiveManualMode}
@@ -529,12 +580,12 @@ export default function Cam() {
     roundTripMs={result?.round_trip_ms}
     zoneIntersections={result?.count ?? "—"}
   />;
-  const performanceDashboard = <PerformanceDashboard samples={performanceSamples} live={serviceState === "live"} />;
-  const recentEventsPanel = <RecentDetectionsPanel events={events} unavailable={serviceState !== "live"} />;
-  const deviceSetupPanels = <HardwareAlertNote />;
+  const performanceDashboard = <PerformanceDashboard samples={performanceSamples} live={detectionLive} />;
+  const recentEventsPanel = <RecentDetectionsPanel events={events} unavailable={backendState !== "online"} />;
+  const deviceSetupPanels = <HardwareAlertNote hardware={hardware} />;
   const openPanel = (panel) => {
     setActivePanel(panel);
-    setMenuOpen(false);
+
   };
 
   return (
@@ -585,39 +636,26 @@ export default function Cam() {
               <span>Sound {soundEnabled ? "on" : "off"}</span>
             </button>
             <ClockBadge date={clock} />
-            <div className="tools-menu" ref={menuRef}>
-              <button className={`tools-menu-trigger${menuOpen ? " is-open" : ""}`} type="button" aria-label={menuOpen ? "Close dashboard menu" : "Open dashboard menu"} aria-expanded={menuOpen} aria-controls="dashboard-tools-menu" title="Dashboard menu" onClick={() => setMenuOpen((open) => !open)}>
-                <Icon name={menuOpen ? "close" : "menu"} size={19} />
-              </button>
-              {menuOpen && <nav className="tools-menu-dropdown" id="dashboard-tools-menu" aria-label="Dashboard sections">
-                <button className="menu-option" type="button" onClick={() => openPanel("status")}>
-                  <span className="menu-option-icon menu-option-status"><Icon name="pulse" size={18} /></span>
-                  <span><strong>System status</strong><small>{serviceState === "live" ? "Detection is active" : "View service status"}</small></span>
-                  <i className={`menu-status-dot${serviceState === "live" ? " is-live" : ""}`} />
-                </button>
-                <button className="menu-option" type="button" onClick={() => openPanel("events")}>
-                  <span className="menu-option-icon menu-option-events"><Icon name="alert" size={18} /></span>
-                  <span><strong>Event activity</strong><small>{events.length} recent events</small></span>
-                  {events.length > 0 && <b className="menu-event-count">{events.length}</b>}
-                </button>
-                <button className="menu-option" type="button" onClick={() => openPanel("performance")}>
-                  <span className="menu-option-icon menu-option-performance"><Icon name="trend" size={18} /></span>
-                  <span><strong>System performance</strong><small>Live processing graphs</small></span>
-                </button>
-                <button className="menu-option" type="button" onClick={() => openPanel("alerts")}>
-                  <span className="menu-option-icon menu-option-alert-settings"><Icon name="alert" size={18} /></span>
-                  <span><strong>Alert settings</strong><small>Detection thresholds and timing</small></span>
-                </button>
-                <button className="menu-option" type="button" onClick={() => openPanel("device")}>
-                  <span className="menu-option-icon menu-option-device"><Icon name="camera" size={18} /></span>
-                  <span><strong>Device setup</strong><small>Camera and hardware status</small></span>
-                </button>
-              </nav>}
-            </div>
+
           </div>
         </div>
 
-        <section className="overview-grid" aria-label="Live camera monitoring dashboard">
+        <div className="operator-bar">
+          <nav className="operator-nav" aria-label="Operator functions">
+            <button type="button" className={!activePanel ? "selected" : ""} onClick={() => { setActivePanel(null); document.getElementById("live-monitoring")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Live monitoring</button>
+            {[["device", "Cameras & hardware"], ["areas", "Detection areas"], ["alerts", "Alert settings"], ["status", "Manual controls & status"], ["events", "Reports"], ["performance", "Performance"]].map(([key, label]) =>
+              <button type="button" key={key} className={activePanel === key ? "selected" : ""} onClick={() => openPanel(key)}>{label}</button>
+            )}
+          </nav>
+          <div className="operator-health" aria-label="System indicators" aria-live="polite">
+            <span><i className={camera.status === "live" ? "healthy" : ""} />Camera {camera.status === "live" ? "live" : camera.status === "starting" ? "connecting" : "offline"}</span>
+            <span><i className={backendState === "online" ? "healthy" : ""} />API {backendState}</span>
+            <span><i className={hardware?.enabled && hardware?.hardware_connected ? "healthy" : ""} />Hardware {hardware === undefined ? "checking" : !hardware ? "unknown" : !hardware.enabled ? "disabled" : hardware.hardware_connected ? "connected" : "disconnected"}</span>
+            <span><i className={detectionLive ? "healthy" : ""} />Alerts {manualMode ? "manual" : detectionLive ? "automatic" : "standby"}</span>
+          </div>
+        </div>
+
+        <section id="live-monitoring" className="overview-grid" aria-label="Live camera monitoring dashboard">
           <div className="camera-column">
             <CameraFeed
               videoRef={camera.videoRef}
@@ -636,16 +674,17 @@ export default function Cam() {
               }}
               onStop={() => { standbyWantedRef.current = false; stopStandbySound(); stopAlertSound(); setCameraFps(0); camera.stop(); }}
               clock={clock}
-              detections={result?.detections ?? []}
+              detections={detectionLive ? result?.detections ?? [] : []}
               frameWidth={result?.frame_width}
               frameHeight={result?.frame_height}
               cameraFps={cameraFps}
               detectionZone={detectionZone}
+              roadArea={roadArea}
               editingZone={editingZone}
               editingZoneIndex={editingZoneIndex}
               onEditingZoneChange={setEditingZone}
               onEditDetectionZone={(index) => { setEditingZoneIndex(index); setEditingZone(true); }}
-              onDetectionZoneChange={(zone, index) => setDetectionZone((zones) => {
+              onDetectionZoneChange={(zone, index) => index === -1 ? setRoadArea(zone) : setDetectionZone((zones) => {
                 const next = [...zones];
                 next[index] = zone;
                 return next.slice(0, 2);
@@ -661,9 +700,9 @@ export default function Cam() {
         </section>
 
         {activePanel && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setActivePanel(null); }}>
-          <section className="dashboard-modal" role="dialog" aria-modal="true" aria-labelledby="dashboard-modal-title">
+          <section ref={dialogRef} className="dashboard-modal" role="dialog" aria-modal="true" aria-labelledby="dashboard-modal-title">
             <div className="modal-heading">
-              <div><div className="section-kicker">DASHBOARD DETAILS</div><h2 id="dashboard-modal-title">{activePanel === "status" ? "System status" : activePanel === "events" ? "Event activity" : activePanel === "performance" ? "System performance" : activePanel === "alerts" ? "Alert settings" : "Device setup"}</h2></div>
+              <div><div className="section-kicker">DASHBOARD DETAILS</div><h2 id="dashboard-modal-title">{activePanel === "status" ? "System status" : activePanel === "events" ? "Event activity" : activePanel === "performance" ? "System performance" : activePanel === "alerts" ? "Alert settings" : activePanel === "areas" ? "Detection areas" : "Cameras & hardware"}</h2></div>
               <button className="modal-close" type="button" aria-label="Close dialog" onClick={() => setActivePanel(null)}>×</button>
             </div>
             <div className="modal-content">
@@ -671,7 +710,43 @@ export default function Cam() {
             {activePanel === "events" && recentEventsPanel}
             {activePanel === "performance" && performanceDashboard}
             {activePanel === "alerts" && <AlertSettingsPanel />}
-            {activePanel === "device" && deviceSetupPanels}
+            {activePanel === "areas" && <section className="panel operator-panel">
+              <h3>Detection areas</h3>
+              <p>{detectionZone.filter(Boolean).length ? `${detectionZone.filter(Boolean).length} area(s) configured.` : "Full frame is used for detection."} Areas are saved on this device.</p>
+              <div className="area-preview-grid">
+                {detectionZone.some(Boolean)
+                  ? detectionZone.map((zone, index) => zone && <DetectionAreaPreview key={index} videoRef={camera.videoRef} cameraStatus={camera.status} zone={zone} index={index} />)
+                  : <DetectionAreaPreview videoRef={camera.videoRef} cameraStatus={camera.status} />}
+              </div>
+              {camera.status !== "live" && <p role="status">Start the camera before drawing an area.</p>}
+              {[0, 1].map((index) => (index === 0 || detectionZone[0]) && <button type="button" className="camera-action" key={index} disabled={camera.status !== "live"} onClick={() => {
+                if (index === 1 && !detectionZone[1]) setDetectionZone((zones) => [zones[0], null]);
+                setEditingZoneIndex(index); setEditingZone(true); setActivePanel(null);
+                document.getElementById("live-monitoring")?.scrollIntoView({ behavior: "smooth" });
+              }}>{detectionZone[index] ? "Edit" : "Draw"} area {index + 1}</button>)}
+              {detectionZone.some(Boolean) && <button type="button" className="camera-action" onClick={() => { setDetectionZone([]); setEditingZone(false); }}>Use full frame</button>}
+              <h3>Potential jaywalking</h3>
+              <p>{roadArea ? "Road area enabled." : "Road area disabled."} Draw a rectangle over the road or crossing to enable review events. Sustained presence can be legal or directed by an enforcer. Triggering frames are saved as evidence.</p>
+              <button type="button" className="camera-action" disabled={camera.status !== "live"} onClick={() => {
+                setEditingZoneIndex(-1); setEditingZone(true); setActivePanel(null);
+                document.getElementById("live-monitoring")?.scrollIntoView({ behavior: "smooth" });
+              }}>{roadArea ? "Edit road area" : "Draw road area"}</button>
+              {roadArea && <button type="button" className="camera-action" onClick={() => setRoadArea(null)}>Disable road area</button>}
+            </section>}
+            {activePanel === "device" && <>
+              <section className="panel operator-panel">
+                <h3>Camera selection</h3>
+                <p>{camera.status === "live" ? "Camera connected." : camera.error || "Camera is offline."}</p>
+                {camera.cameras.length > 0 && <select aria-label="Select camera" value={camera.cameraId} onChange={(event) => { camera.setCameraId(event.target.value); camera.start(event.target.value); }}>
+                  {camera.cameras.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Camera ${index + 1}`}</option>)}
+                </select>}
+                <button type="button" className="camera-action" disabled={camera.status === "starting"} onClick={() => {
+                  if (camera.status === "live") { standbyWantedRef.current = false; stopStandbySound(); stopAlertSound(); setCameraFps(0); camera.stop(); }
+                  else { standbyWantedRef.current = true; startStandbySound(standbyDelayRef.current); camera.start(camera.cameraId); }
+                }}>{camera.status === "live" ? "Stop feed" : camera.status === "starting" ? "Connecting…" : "Start feed"}</button>
+              </section>
+              {deviceSetupPanels}
+            </>}
             </div>
           </section>
         </div>}
