@@ -145,12 +145,12 @@ export default function CameraFeed({
             onPointerCancel={cancelZoneEditing}
           >
             {editingZone && <rect x="0" y="0" width={viewWidth} height={viewHeight} className="zone-editor-hit-area" />}
-            {detections.map(({ box, confidence, trackId, motion }, index) => {
+            {detections.map(({ box, confidence }, index) => {
               const [x1, y1, x2, y2] = box;
               return (
                 <g key={`${index}-${box.join(",")}`}>
                   <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} />
-                  <text x={x1 + 4} y={Math.max(18, y1 - 6)}>Person {trackId ?? ""} {motion || ""} {Math.round(confidence)}%</text>
+                  <text x={x1 + 4} y={Math.max(18, y1 - 6)}>Pedestrian {Math.round(confidence)}%</text>
                 </g>
               );
             })}

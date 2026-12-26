@@ -8,9 +8,11 @@ Draw the area for the current camera view and verify it after changing cameras. 
 
 ## Rule and reporting
 
-YOLO11 predicts the person class on each submitted frame. A lightweight tracker matches the bottom centers of boxes to nearby positions across frames. It assigns temporary IDs and estimates motion from displacement over approximately 0.6 seconds. A displacement of at least 0.025 in normalized image coordinates is moving. Estimates remain unknown until at least 0.25 seconds of history is available. Tracks expire after one second without a match.
+YOLO11 predicts the person class on each submitted frame. A lightweight tracker matches the bottom centers of boxes to predicted positions across frames. It estimates velocity from recent samples, extrapolates for up to 1.5 seconds, and retains unmatched tracks for 2.5 seconds. Matching considers box size and distance to the predicted position. The search area expands modestly as tracks age. Reappearing people can recover their previous temporary ID.
 
-The road rule uses the bottom center as an approximate ground contact point, independently of the general detection-area filter. During the active schedule, a tracked person must remain in the road area for at least one second and be observed moving during that visit. One event is emitted per track per visit. Brief boundary jitter is tolerated for up to 0.5 seconds. A gap over one second ends the visit. Changing or disabling the area resets visits.
+Motion classification uses displacement over approximately 0.6 seconds. A displacement of at least 0.025 in normalized image coordinates is moving. Estimates remain unknown until at least 0.25 seconds of history is available.
+
+The road rule uses the bottom center as an approximate ground contact point, independently of the general detection-area filter. During the active schedule, a tracked person must remain in the road area for at least one second and be observed moving during that visit. One event is emitted per track per visit. Brief boundary jitter is tolerated for up to 0.5 seconds. A detection gap over 2.5 seconds ends the visit. Changing or disabling the area resets visits.
 
 The tracker uses nearest-position matching and has no appearance recognition. IDs may switch when people overlap or move quickly, producing missed or duplicate events. Motion can be caused by camera movement or box jitter. The rule does not establish that an individual crossed the road. The Performance panel shows position tracking time separately from model inference time.
 

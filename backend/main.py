@@ -162,8 +162,8 @@ started_at = time.monotonic()
 frame_times = deque(maxlen=30)
 last_retention_cleanup = 0.0
 person_was_present = False
-road_detector = TrackedRoadDetector()
 position_tracker = PositionTracker()
+road_detector = TrackedRoadDetector(gap_seconds=position_tracker.max_gap)
 alert_controller = PedestrianAlertController(
     ALERT_ONE_PERSON_DWELL_SECONDS,
     ALERT_TWO_PERSON_DWELL_SECONDS,
